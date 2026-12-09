@@ -48,12 +48,12 @@ class MainActivity : ComponentActivity() {
     private lateinit var permissionButton: Button
 
     @Volatile private var minScore = 0.45f
-    @Volatile private var accurate = false
+    @Volatile private var mode = 0   // index into MODES
     @Volatile private var speakOn = false
 
     // Touched only by the camera thread.
     private var detector: Detector? = null
-    private var detectorAccurate = false
+    private var detectorMode = -1
     private val tracker = Tracker()
     private var frameMs = 0f
 
@@ -70,7 +70,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         minScore = prefs.getInt("minScore", 45) / 100f
-        accurate = prefs.getBoolean("accurate", false)
+        mode = prefs.getInt("mode", if (prefs.getBoolean("accurate", false)) 1 else 0).coerceIn(0, MODES.lastIndex)
         speakOn = prefs.getBoolean("speak", false)
         buildScreen()
         if (speakOn) startSpeaker()
@@ -115,7 +115,7 @@ class MainActivity : ComponentActivity() {
                     val analysis = ImageAnalysis.Builder()
                         .setResolutionSelector(
                             ResolutionSelector.Builder().setResolutionStrategy(
-                                ResolutionStrategy(Size(640, 480), ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER)
+                                ResolutionStrategy(Size(1280, 960), ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER)
                             ).build()
                         )
                         .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
@@ -141,12 +141,12 @@ class MainActivity : ComponentActivity() {
     private fun analyze(image: ImageProxy) {
         try {
             val start = SystemClock.elapsedRealtime()
-            val wantAccurate = accurate
-            if (detector == null || detectorAccurate != wantAccurate) {
+            val want = mode
+            if (detector == null || detectorMode != want) {
                 detector?.close()
                 detector = null
-                detector = if (wantAccurate) Detector(this, "lite2.tflite", 448) else Detector(this, "lite0.tflite", 320)
-                detectorAccurate = wantAccurate
+                detector = Detector(this, MODES[want].asset, MODES[want].size)
+                detectorMode = want
                 tracker.reset()
                 frameMs = 0f
             }
@@ -220,8 +220,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun toggleModel() {
-        accurate = !accurate
-        prefs.edit().putBoolean("accurate", accurate).apply()
+        mode = (mode + 1) % MODES.size
+        prefs.edit().putInt("mode", mode).apply()
         updateButtons()
     }
 
@@ -229,7 +229,7 @@ class MainActivity : ComponentActivity() {
         speakButton.text = if (speakOn) "🔊 Speech on" else "🔇 Speech off"
         speakButton.background = pill(if (speakOn) 0xFF3DF5A6.toInt() else 0xCC222A33.toInt())
         speakButton.setTextColor(if (speakOn) Color.BLACK else Color.WHITE)
-        modelButton.text = if (accurate) "Mode: Accurate" else "Mode: Fast"
+        modelButton.text = "Mode: ${MODES[mode].name}"
     }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).roundToInt()
@@ -322,5 +322,14 @@ class MainActivity : ComponentActivity() {
         updateButtons()
     }
 
-    private companion object { const val TAG = "AIView" }
+    private class Mode(val name: String, val asset: String, val size: Int)
+
+    private companion object {
+        const val TAG = "AIView"
+        val MODES = listOf(
+            Mode("Fast", "lite0.tflite", 320),
+            Mode("Accurate", "lite2.tflite", 448),
+            Mode("Max", "lite3x.tflite", 640)
+        )
+    }
 }

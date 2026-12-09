@@ -17,7 +17,19 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.14.3
+      - name: Load signing key
+        env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+        run: |
+          if [ -n "$SIGNING_KEY" ]; then
+            echo "$SIGNING_KEY" | tr -d ' \r\n' | base64 -d > "$RUNNER_TEMP/aiview.p12"
+            echo "SIGNING_KEY_FILE=$RUNNER_TEMP/aiview.p12" >> "$GITHUB_ENV"
+          else
+            echo "::warning::No SIGNING_KEY secret, so no release will be published."
+          fi
       - name: Test and build
+        env:
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
         run: gradle --no-daemon testReleaseUnitTest assembleRelease
       - name: Check the app cannot use the internet
         run: |
@@ -30,6 +42,7 @@ jobs:
           name: ai-view-apk
           path: ai-view.apk
       - name: Publish release
+        if: env.SIGNING_KEY_FILE != ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

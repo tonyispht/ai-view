@@ -14,10 +14,20 @@ android {
         versionName = "1.0.${System.getenv("GITHUB_RUN_NUMBER") ?: "0"}"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
+    // The permanent key lives in GitHub secrets, never in the repository.
+    val keyFile = System.getenv("SIGNING_KEY_FILE")
+    if (keyFile != null) {
+        signingConfigs.create("permanent") {
+            storeFile = file(keyFile)
+            storePassword = System.getenv("SIGNING_PASSWORD")
+            keyAlias = "aiview"
+            keyPassword = System.getenv("SIGNING_PASSWORD")
+        }
+    }
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(if (keyFile != null) "permanent" else "debug")
         }
     }
     androidResources { noCompress += "tflite" }
