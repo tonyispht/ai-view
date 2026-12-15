@@ -44,16 +44,18 @@ class MainActivity : ComponentActivity() {
     private lateinit var overlay: OverlayView
     private lateinit var status: TextView
     private lateinit var speakButton: Button
-    private lateinit var modelButton: Button
+    private lateinit var namesButton: Button
+    private lateinit var speedButton: Button
     private lateinit var permissionButton: Button
 
     @Volatile private var minScore = 0.45f
-    @Volatile private var mode = 0   // index into MODES
+    @Volatile private var manyNames = true   // 365 object types rather than 80
+    @Volatile private var accurate = false
     @Volatile private var speakOn = false
 
     // Touched only by the camera thread.
     private var detector: Detector? = null
-    private var detectorMode = -1
+    private var loaded: Model? = null
     private val tracker = Tracker()
     private var frameMs = 0f
 
@@ -70,7 +72,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         minScore = prefs.getInt("minScore", 45) / 100f
-        mode = prefs.getInt("mode", if (prefs.getBoolean("accurate", false)) 1 else 0).coerceIn(0, MODES.lastIndex)
+        manyNames = prefs.getBoolean("manyNames", true)
+        // Earlier versions stored a mode number: 0 was Fast, anything higher was a slower one.
+        accurate = prefs.getBoolean("accurate", prefs.getInt("mode", 0) > 0)
         speakOn = prefs.getBoolean("speak", false)
         buildScreen()
         if (speakOn) startSpeaker()
@@ -141,12 +145,13 @@ class MainActivity : ComponentActivity() {
     private fun analyze(image: ImageProxy) {
         try {
             val start = SystemClock.elapsedRealtime()
-            val want = mode
-            if (detector == null || detectorMode != want) {
+            val want = model()
+            if (detector == null || loaded != want) {
                 detector?.close()
                 detector = null
-                detector = Detector(this, MODES[want].asset, MODES[want].size)
-                detectorMode = want
+                runOnUiThread { overlay.show(emptyList()); status.text = "Loading model…" }
+                detector = Detector(this, want.asset, want.labels)
+                loaded = want
                 tracker.reset()
                 frameMs = 0f
             }
@@ -219,9 +224,23 @@ class MainActivity : ComponentActivity() {
         updateButtons()
     }
 
-    private fun toggleModel() {
-        mode = (mode + 1) % MODES.size
-        prefs.edit().putInt("mode", mode).apply()
+    private fun model() = when {
+        manyNames && accurate -> Model("m_obj365.onnx", "labels365.txt")
+        manyNames -> Model("s_obj365.onnx", "labels365.txt")
+        accurate -> Model("m_obj2coco.onnx", "labels80.txt")
+        else -> Model("s_obj2coco.onnx", "labels80.txt")
+    }
+
+    private fun toggleNames() {
+        manyNames = !manyNames
+        prefs.edit().putBoolean("manyNames", manyNames).apply()
+        announcer.reset()
+        updateButtons()
+    }
+
+    private fun toggleSpeed() {
+        accurate = !accurate
+        prefs.edit().putBoolean("accurate", accurate).apply()
         updateButtons()
     }
 
@@ -229,7 +248,8 @@ class MainActivity : ComponentActivity() {
         speakButton.text = if (speakOn) "🔊 Speech on" else "🔇 Speech off"
         speakButton.background = pill(if (speakOn) 0xFF3DF5A6.toInt() else 0xCC222A33.toInt())
         speakButton.setTextColor(if (speakOn) Color.BLACK else Color.WHITE)
-        modelButton.text = "Mode: ${MODES[mode].name}"
+        namesButton.text = if (manyNames) "365 types" else "80 types"
+        speedButton.text = if (accurate) "Accurate" else "Fast"
     }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).roundToInt()
@@ -290,10 +310,12 @@ class MainActivity : ComponentActivity() {
             })
         }
         speakButton = button { toggleSpeech() }
-        modelButton = button { toggleModel() }
+        namesButton = button { toggleNames() }
+        speedButton = button { toggleSpeed() }
         val buttons = LinearLayout(this).apply {
             addView(speakButton, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(6) })
-            addView(modelButton, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginStart = dp(6) })
+            addView(namesButton, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(6) })
+            addView(speedButton, LinearLayout.LayoutParams(0, dp(48), 1f))
         }
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -322,14 +344,9 @@ class MainActivity : ComponentActivity() {
         updateButtons()
     }
 
-    private class Mode(val name: String, val asset: String, val size: Int)
+    private data class Model(val asset: String, val labels: String)
 
     private companion object {
         const val TAG = "AIView"
-        val MODES = listOf(
-            Mode("Fast", "lite0.tflite", 320),
-            Mode("Accurate", "lite2.tflite", 448),
-            Mode("Max", "lite3x.tflite", 640)
-        )
     }
 }

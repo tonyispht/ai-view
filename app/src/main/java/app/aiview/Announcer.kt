@@ -22,11 +22,29 @@ class Announcer(private val repeatMs: Long = 8000L) {
         return phrases.joinToString(", ")
     }
 
-    fun plural(label: String): String = when (label) {
-        "person" -> "people"
-        "mouse" -> "mice"
-        "knife" -> "knives"
-        "sheep", "skis", "scissors" -> label
-        else -> if (listOf("s", "ch", "sh", "x").any { label.endsWith(it) }) "${label}es" else "${label}s"
+    fun plural(label: String): String {
+        val last = label.substringAfterLast(' ')
+        val start = label.dropLast(last.length)
+        return start + when {
+            last == "person" -> "people"
+            last == "mouse" -> "mice"
+            last == "goose" -> "geese"
+            last == "knife" -> "knives"
+            last in SAME -> last
+            last in ES -> "${last}es"
+            last.length > 1 && last.endsWith("y") && last[last.length - 2] !in "aeiou" -> "${last.dropLast(1)}ies"
+            listOf("s", "ch", "sh", "x").any { last.endsWith(it) } -> "${last}es"
+            else -> "${last}s"
+        }
+    }
+
+    private companion object {
+        /** Words that do not change in the plural. */
+        val SAME = setOf(
+            "sheep", "skis", "scissors", "deer", "fish", "goldfish", "jellyfish", "shrimp", "sushi",
+            "glasses", "headphones", "pliers", "chopsticks", "binoculars", "greens", "beans", "nuts",
+            "chips", "fries", "rolls", "cookies", "noodles", "cosmetics", "rice", "bread", "broccoli"
+        )
+        val ES = setOf("tomato", "potato", "mango")
     }
 }

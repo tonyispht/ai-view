@@ -54,4 +54,45 @@ class LogicTest {
         assertNull(a.next(listOf(4 to "person"), 5_000))
         assertEquals("person", a.next(listOf(4 to "person"), 9_000))
     }
+
+    private val names = listOf("???", "cup", "bowl")
+
+    @Test fun decodesScoresAndBoxes() {
+        // Two candidates of three classes each; only the first is sure enough.
+        val logits = floatArrayOf(9f, 2f, -3f, -5f, -4f, -6f)
+        val boxes = floatArrayOf(0.5f, 0.5f, 0.2f, 0.4f, 0.1f, 0.1f, 0.1f, 0.1f)
+        val d = decode(logits, boxes, names, 0.45f).single()
+        assertEquals("cup", d.label)   // the unused "???" class never wins
+        assertEquals(0.8808f, d.score, 0.001f)
+        assertEquals(0.4f, d.box.left, 0.001f)
+        assertEquals(0.3f, d.box.top, 0.001f)
+        assertEquals(0.6f, d.box.right, 0.001f)
+        assertEquals(0.7f, d.box.bottom, 0.001f)
+    }
+
+    @Test fun sameObjectReportedTwiceIsShownOnce() {
+        val logits = floatArrayOf(-9f, 2f, -9f, -9f, 1f, -9f, -9f, -9f, 1f)
+        val box = floatArrayOf(0.5f, 0.5f, 0.2f, 0.2f)
+        val d = decode(logits, box + box + box, names, 0.45f)
+        assertEquals(listOf("cup", "bowl"), d.map { it.label })
+    }
+
+    @Test fun labelListsMatchTheModels() {
+        val many = java.io.File("src/main/assets/labels365.txt").readLines().filter { it.isNotEmpty() }
+        val few = java.io.File("src/main/assets/labels80.txt").readLines().filter { it.isNotEmpty() }
+        assertEquals(366, many.size)
+        assertEquals("person", many[1])
+        assertEquals(80, few.size)
+        assertEquals("toothbrush", few.last())
+    }
+
+    @Test fun pluralsOfNewNames() {
+        val a = Announcer()
+        assertEquals("strawberries", a.plural("strawberry"))
+        assertEquals("tomatoes", a.plural("tomato"))
+        assertEquals("monkeys", a.plural("monkey"))
+        assertEquals("wild geese", a.plural("wild goose"))
+        assertEquals("headphones", a.plural("headphones"))
+        assertEquals("wine glasses", a.plural("wine glass"))
+    }
 }
